@@ -9,6 +9,8 @@ pthread_mutex_t mutex; //variavel de lock para exclusao mutua
 pthread_cond_t cond;   //variavel de sincronizacao
 
 int bloqueado = 0; //controla quando as threads devem parar
+int finalizadas = 0; //quantas threads terminaram
+int nthreads_global; //numero total de threads
 
 //funcao executada pelas threads
 void *ExecutaTarefa (void *arg) {
@@ -36,6 +38,13 @@ void *ExecutaTarefa (void *arg) {
      //--saida da SC
      pthread_mutex_unlock(&mutex);
   }
+
+  //indica que a thread terminou
+  pthread_mutex_lock(&mutex);
+  finalizadas++;
+  pthread_cond_broadcast(&cond); //acorda Extra se estiver esperando
+  pthread_mutex_unlock(&mutex);
+
   printf("Thread : %d terminou!\n", id);
   pthread_exit(NULL);
 }
@@ -47,9 +56,15 @@ void *extra (void *args) {
   while (1) {
      pthread_mutex_lock(&mutex);
 
-     //espera ser sinalizada
-     while (bloqueado == 0) {
+     //espera ser sinalizada ou todas terminarem
+     while (bloqueado == 0 && finalizadas < nthreads_global) {
         pthread_cond_wait(&cond, &mutex);
+     }
+
+     //se todas terminaram e não há mais trabalho, encerra
+     if (finalizadas == nthreads_global && bloqueado == 0) {
+        pthread_mutex_unlock(&mutex);
+        break;
      }
 
      //imprime o valor atual da soma
@@ -61,12 +76,6 @@ void *extra (void *args) {
      //libera as threads de soma
      bloqueado = 0;
      pthread_cond_broadcast(&cond);
-
-     //condicao de parada
-     if (soma >= 100000) {
-        pthread_mutex_unlock(&mutex);
-        break;
-     }
 
      pthread_mutex_unlock(&mutex);
   }
@@ -86,6 +95,7 @@ int main(int argc, char *argv[]) {
       return 1;
    }
    nthreads = atoi(argv[1]);
+   nthreads_global = nthreads;
    int id[nthreads];
 
    //--aloca as estruturas
